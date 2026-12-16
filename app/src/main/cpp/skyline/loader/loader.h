@@ -6,6 +6,7 @@
 #include <linux/elf.h>
 #include <map>
 #include <filesystem>
+#include <string>
 #include <vfs/filesystem.h>
 #include <vfs/nacp.h>
 #include <common/signal.h>
@@ -97,6 +98,7 @@ namespace skyline::loader {
         std::optional<vfs::NACP> nacp;
         std::shared_ptr<vfs::Backing> romFs;
         u64 programId{};
+        std::string modsRootPath;
         std::shared_ptr<vfs::Backing> baseRomFsSection;
         std::shared_ptr<vfs::FileSystem> installedExeFs;
         std::map<std::string, std::filesystem::path> modExeFsOverrides;

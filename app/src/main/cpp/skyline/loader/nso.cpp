@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <array>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
 #include <lz4.h>
 #include <nce.h>
 #include <kernel/types/KProcess.h>
@@ -8,6 +14,66 @@
 #include "nso.h"
 
 namespace skyline::loader {
+    namespace {
+        namespace fs = std::filesystem;
+
+        std::string BuildIdToHex(const std::array<u64, 4> &buildId) {
+            std::string out;
+            out.reserve(64);
+            for (u64 word : buildId) {
+                out += fmt::format("{:016X}", word);
+            }
+            return out;
+        }
+
+        void ApplyIpsPatch(const fs::path &ipsPath, std::vector<u8> &textBuf, std::vector<u8> &roBuf, std::vector<u8> &dataBuf) {
+            std::ifstream in(ipsPath, std::ios::binary);
+            if (!in) return;
+            std::vector<u8> ips((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (ips.size() < 8 || std::memcmp(ips.data(), "PATCH", 5) != 0) return;
+
+            const u64 roStart = textBuf.size();
+            const u64 dataStart = roStart + roBuf.size();
+            const u64 totalEnd = dataStart + dataBuf.size();
+
+            auto writeByte = [&](u64 addr, u8 val) {
+                if (addr < roStart && addr < textBuf.size()) {
+                    textBuf[static_cast<size_t>(addr)] = val;
+                } else if (addr >= roStart && addr < dataStart && (addr - roStart) < roBuf.size()) {
+                    roBuf[static_cast<size_t>(addr - roStart)] = val;
+                } else if (addr >= dataStart && addr < totalEnd && (addr - dataStart) < dataBuf.size()) {
+                    dataBuf[static_cast<size_t>(addr - dataStart)] = val;
+                }
+            };
+
+            size_t pos = 5;
+            while (pos + 3 <= ips.size()) {
+                if (ips[pos] == 'E' && ips[pos + 1] == 'O' && ips[pos + 2] == 'F') break;
+                if (pos + 5 > ips.size()) break;
+
+                const u64 offset = (static_cast<u64>(ips[pos]) << 16) |
+                                   (static_cast<u64>(ips[pos + 1]) << 8) |
+                                   static_cast<u64>(ips[pos + 2]);
+                const u16 size = static_cast<u16>((static_cast<u16>(ips[pos + 3]) << 8) |
+                                                  static_cast<u16>(ips[pos + 4]));
+                pos += 5;
+
+                if (size == 0) {
+                    if (pos + 3 > ips.size()) break;
+                    const u16 rleLen = static_cast<u16>((static_cast<u16>(ips[pos]) << 8) |
+                                                        static_cast<u16>(ips[pos + 1]));
+                    const u8 val = ips[pos + 2];
+                    pos += 3;
+                    for (u16 i = 0; i < rleLen; ++i) writeByte(offset + i, val);
+                } else {
+                    if (pos + size > ips.size()) break;
+                    for (u16 i = 0; i < size; ++i) writeByte(offset + i, ips[pos + i]);
+                    pos += size;
+                }
+            }
+        }
+    }
+
     NsoLoader::NsoLoader(std::shared_ptr<vfs::Backing> pBacking) : backing(std::move(pBacking)) {
         u32 magic{backing->Read<u32>()};
 
@@ -48,6 +114,20 @@ namespace skyline::loader {
 
         executable.data.contents = GetSegment(backing, header.data, header.flags.dataCompressed ? header.dataCompressedSize : 0);
         executable.data.offset = header.data.memoryOffset;
+
+        if (loader && !loader->modsRootPath.empty()) {
+            const fs::path patchesDir = fs::path(loader->modsRootPath) / "atmosphere" / "nro_patches";
+            if (fs::is_directory(patchesDir)) {
+                const std::string targetName = BuildIdToHex(header.buildId) + ".ips";
+                for (const auto &entry : fs::directory_iterator(patchesDir)) {
+                    if (!entry.is_directory()) continue;
+                    const fs::path candidate = entry.path() / targetName;
+                    if (fs::is_regular_file(candidate)) {
+                        ApplyIpsPatch(candidate, executable.text.contents, executable.ro.contents, executable.data.contents);
+                    }
+                }
+            }
+        }
 
         // Data and BSS are aligned together
         executable.bssSize = util::AlignUp(executable.data.contents.size() + header.bssSize, constant::PageSize) - executable.data.contents.size();
