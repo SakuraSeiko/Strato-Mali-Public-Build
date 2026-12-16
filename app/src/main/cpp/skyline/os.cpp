@@ -53,6 +53,9 @@ namespace skyline::kernel {
             }
         }();
 
+        if (state.loader)
+            state.loader->modsRootPath = publicAppFilesPath;
+
         loader::content::LoadInstalled(*state.loader, publicAppFilesPath, keyStore);
         loader::mods::LoadMods(*state.loader, publicAppFilesPath);
 
