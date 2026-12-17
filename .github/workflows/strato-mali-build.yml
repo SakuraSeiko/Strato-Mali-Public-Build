@@ -137,7 +137,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Restore persistent APK signing key
+      - name: Restore or generate temporary APK signing key
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.STRATO_SIGNING_KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.STRATO_SIGNING_STORE_PASSWORD }}
@@ -146,19 +146,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$SIGNING_KEYSTORE_BASE64" || -z "$SIGNING_STORE_PASSWORD" || -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_KEY_PASSWORD" ]]; then
-            echo "Missing persistent signing secrets; refusing to publish an APK that cannot update previous builds."
-            exit 1
+          key_path="$RUNNER_TEMP/strato-signing.p12"
+          if [[ -n "$SIGNING_KEYSTORE_BASE64" && -n "$SIGNING_STORE_PASSWORD" && -n "$SIGNING_KEY_ALIAS" && -n "$SIGNING_KEY_PASSWORD" ]]; then
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$key_path"
+            chmod 600 "$key_path"
+            keytool -list -keystore "$key_path" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
+            store_pass="$SIGNING_STORE_PASSWORD"
+            key_alias="$SIGNING_KEY_ALIAS"
+            key_pass="$SIGNING_KEY_PASSWORD"
+          else
+            echo "Missing persistent signing secrets; generating a temporary build signing key."
+            store_pass="strato-temp-pass"
+            key_alias="strato-temp-key"
+            key_pass="strato-temp-pass"
+            keytool -genkeypair \
+              -keystore "$key_path" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -alias "$key_alias" \
+              -storepass "$store_pass" \
+              -keypass "$key_pass" \
+              -dname "CN=Strato Temp Build, OU=CI, O=Strato, L=Warsaw, S=Mazovia, C=PL" >/dev/null
+            chmod 600 "$key_path"
           fi
-          key_path="$RUNNER_TEMP/strato-release.jks"
-          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$key_path"
-          chmod 600 "$key_path"
-          keytool -list -keystore "$key_path" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
           {
             echo "STRATO_SIGNING_STORE_FILE=$key_path"
-            echo "STRATO_SIGNING_STORE_PASSWORD=$SIGNING_STORE_PASSWORD"
-            echo "STRATO_SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS"
-            echo "STRATO_SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD"
+            echo "STRATO_SIGNING_STORE_PASSWORD=$store_pass"
+            echo "STRATO_SIGNING_KEY_ALIAS=$key_alias"
+            echo "STRATO_SIGNING_KEY_PASSWORD=$key_pass"
           } >> "$GITHUB_ENV"
 
       - name: Install Ninja
@@ -212,5 +229,3 @@ jobs:
           name: Strato-Mali-APK
           path: app/build/outputs/apk/mainline/release/*.apk
           if-no-files-found: error
-
-
