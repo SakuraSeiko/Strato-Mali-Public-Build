@@ -621,7 +621,7 @@ namespace skyline::gpu {
         auto bufferImageCopies{GetBufferImageCopies()};
         commandBuffer.copyImageToBuffer(image, layout, stagingBuffer->vkBuffer, vk::ArrayProxy(static_cast<u32>(bufferImageCopies.size()), bufferImageCopies.data()));
 
-        commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eHost, {}, {}, {}, vk::BufferMemoryBarrier{
+        commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eHost, {}, {}, vk::BufferMemoryBarrier{
             .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
             .dstAccessMask = vk::AccessFlagBits::eHostRead,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -629,7 +629,7 @@ namespace skyline::gpu {
             .buffer = stagingBuffer->vkBuffer,
             .offset = 0,
             .size = stagingBuffer->size(),
-        });
+        }, {});
     }
 
     void Texture::CopyToGuest(u8 *hostBuffer) {
