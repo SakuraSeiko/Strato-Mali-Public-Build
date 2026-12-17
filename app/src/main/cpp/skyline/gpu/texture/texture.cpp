@@ -153,12 +153,17 @@ namespace skyline::gpu {
             return false;
         if (scaledRenderTarget) return true;
         const auto limits{gpu.vkPhysicalDevice.getProperties().limits};
-        const auto extent{gpu.resolutionScale.TryExtent({dimensions.width, dimensions.height},
-            {std::min(limits.maxImageDimension2D, std::min(limits.maxFramebufferWidth, limits.maxViewportDimensions[0])),
-             std::min(limits.maxImageDimension2D, std::min(limits.maxFramebufferHeight, limits.maxViewportDimensions[1]))})};
-        const auto features{gpu.vkPhysicalDevice.getFormatProperties(format->vkFormat).optimalTilingFeatures};
-        const auto required{vk::FormatFeatureFlagBits::eBlitSrc | vk::FormatFeatureFlagBits::eBlitDst | vk::FormatFeatureFlagBits::eSampledImage};
-        if (!extent || (features & required) != required) return false;
+        const auto maxW{std::min(limits.maxImageDimension2D, std::min(limits.maxFramebufferWidth, limits.maxViewportDimensions[0]))};
+        const auto maxH{std::min(limits.maxImageDimension2D, std::min(limits.maxFramebufferHeight, limits.maxViewportDimensions[1]))};
+        auto extent{gpu.resolutionScale.TryExtent({dimensions.width, dimensions.height}, {maxW, maxH})};
+        if (!extent && dimensions.width && dimensions.height) {
+            const auto factor{gpu.resolutionScale.Factor()};
+            extent = resolution::Scale::Extent{
+                std::clamp<std::uint32_t>(static_cast<std::uint32_t>(dimensions.width * factor), 1u, maxW),
+                std::clamp<std::uint32_t>(static_cast<std::uint32_t>(dimensions.height * factor), 1u, maxH),
+            };
+        }
+        if (!extent) return false;
         try {
             const auto bytes{format->GetSize((extent->width + 127u) & ~127u,
                 (extent->height + 63u) & ~63u) + 256u * 1024u};
@@ -513,6 +518,7 @@ namespace skyline::gpu {
                         break;
 
                     case vk::Format::eBc6HUfloatBlock:
+                    case vk::Format::eBc6HSfloatBlock:
                         bcn::DecodeBc6(deswizzleOutput, bufferData, level.dimensions.width, levelHeight, false);
                         break;
                     case vk::Format::eBc6HSfloatBlock:
