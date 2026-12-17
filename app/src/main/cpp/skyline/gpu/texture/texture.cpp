@@ -629,7 +629,7 @@ namespace skyline::gpu {
             .buffer = stagingBuffer->vkBuffer,
             .offset = 0,
             .size = stagingBuffer->size(),
-        }, {});
+        });
     }
 
     void Texture::CopyToGuest(u8 *hostBuffer) {
