@@ -148,8 +148,7 @@ namespace skyline::gpu {
 
     bool Texture::EnsureScaledImage() {
         if (gpu.resolutionScale.IsNative() || gpu.resolutionAllocationFailed ||
-            dimensions.depth != 1 || layerCount != 1 || sampleCount != vk::SampleCountFlagBits::e1 ||
-            layout != vk::ImageLayout::eGeneral)
+            dimensions.depth != 1 || layerCount != 1 || sampleCount != vk::SampleCountFlagBits::e1)
             return false;
         if (scaledRenderTarget) return true;
         const auto limits{gpu.vkPhysicalDevice.getProperties().limits};
@@ -518,7 +517,6 @@ namespace skyline::gpu {
                         break;
 
                     case vk::Format::eBc6HUfloatBlock:
-                    case vk::Format::eBc6HSfloatBlock:
                         bcn::DecodeBc6(deswizzleOutput, bufferData, level.dimensions.width, levelHeight, false);
                         break;
                     case vk::Format::eBc6HSfloatBlock:
@@ -623,7 +621,7 @@ namespace skyline::gpu {
         auto bufferImageCopies{GetBufferImageCopies()};
         commandBuffer.copyImageToBuffer(image, layout, stagingBuffer->vkBuffer, vk::ArrayProxy(static_cast<u32>(bufferImageCopies.size()), bufferImageCopies.data()));
 
-        commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eHost, {}, {}, vk::BufferMemoryBarrier{
+        commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eHost, {}, {}, {}, vk::BufferMemoryBarrier{
             .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
             .dstAccessMask = vk::AccessFlagBits::eHostRead,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -1054,7 +1052,7 @@ namespace skyline::gpu {
 
             CopyToGuest(downloadStagingBuffer->data());
         } else if (tiling == vk::ImageTiling::eLinear) {
-            // We can optimize linear texture sync on a UMA by mapping the texture onto the CPU and copying directly from it rather than using a staging buffer
+            // We can optimize linear texture sync on a UMA by mapping the texture onto the CPU and copying directly into it rather than using a staging buffer
             WaitOnFence();
             CopyToGuest(std::get<memory::Image>(backing).data());
         } else {
